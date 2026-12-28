@@ -61,6 +61,7 @@ python app/main.py \
 | `--max-dim` | `--resolution-px` | Dimensión máxima de la imagen en píxeles (ej. `2048`, `4096`, o `0` para resolución nativa sin compresión) | `--max-dim=2048` |
 | `--satellite` | `--sat` | Satélite objetivo (`"G16"`, `"G19"`, o `"auto"`). Por defecto `"auto"` detecta automáticamente según la fecha | `--satellite="G16"` |
 | `--channels` | `--canales` | Canales ABI específicos a descargar/procesar (separados por coma, ej. `02,08,13` o `C13`). Por defecto descarga todos los configurados | `--channels=02,08,13` |
+| `--geojson` | | Ruta opcional a un archivo GeoJSON para sobreponer polígonos, líneas o puntos (`Polygon`, `MultiPolygon`, `LineString`, `MultiLineString`, `Point`). Si no se pasan `--lat`/`--lon`, ajusta el zoom automáticamente al bounding box del GeoJSON | `--geojson="shapes/skr10.geojson"` |
 | `--daemon` | | Modo daemon continuo: ejecuta la generación periódicamente en bucle infinito cada N minutos | `--daemon` |
 | `--interval` | `--intervalo` | Cadencia en minutos para el modo daemon (por defecto `10`) | `--interval=10` |
 | `--stop` | | Detiene cualquier daemon o proceso en ejecución activa en segundo plano mediante su lockfile | `--stop` |
@@ -75,6 +76,7 @@ python app/main.py \
 - **Contexto de Ejecución**: Siempre verifica que te encuentras en el entorno de Python correcto (Conda `goes-toolkit` o Docker vía `docker compose exec app python main.py`) que tenga instaladas las dependencias del proyecto (`goes`, `matplotlib`, `gdal`, `basemap`, etc.) antes de ejecutar los comandos.
 - **Resolución Automática de Satélite**: El sistema ahora resuelve el satélite **automáticamente** según la fecha: fechas **anteriores al 7 de abril de 2025** descargan automáticamente de **GOES-16** (`noaa-goes16`), y fechas **posteriores** de **GOES-19** (`noaa-goes19`). Ya no es necesario modificar manualmente `app/config.yaml`, a menos que el usuario pida forzar un satélite específico mediante el parámetro `--satellite="G16"` o `--satellite="G19"`.
 - **Recuperación Automática de Huecos (Gap Recovery)**: En modo `--mode="auto"`, el pipeline analiza automáticamente una ventana de los últimos 30 minutos (3 ranuras de observación). Si alguna ranura no se generó (por retraso en S3 o reinicio), la descarga y procesa automáticamente en paralelo. Además, invalida la caché de listado de directorios de `s3fs` (`_clear_s3fs_cache()`) en cada ciclo para garantizar que los escaneos intermedios cada 10 minutos sean detectados en vivo.
+- **Superposición Vectorial GeoJSON (`--geojson`)**: Permite proyectar áreas restringidas, sectores aeronáuticos o polígonos personalizados desde un archivo GeoJSON (en modo `--mode="manual"`). Acepta propiedades opcionales por feature (`name`/`label`, `color`, `linewidth`, `linestyle`). Si no se especifican `--lat` ni `--lon`, el pipeline calcula el `extent` automáticamente con los límites del GeoJSON usando resolución de zoom (`resolution_zoomed`).
 
 ## 5. Arquitectura de Microservicios (API REST y Web GIS)
 El repositorio cuenta con 3 componentes desacoplados que pueden ejecutarse de forma independiente o conjunta:

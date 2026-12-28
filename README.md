@@ -253,6 +253,20 @@ python app/main.py \
   --max-dim=4096
 ```
 
+#### Example 5: GeoJSON Vector Overlay (Polygons, Airspace Sectors, Corridors)
+Overlay vector geometries (`Polygon`, `MultiPolygon`, `LineString`, `MultiLineString`, `Point`) from a GeoJSON file onto generated imagery. When `--lat`/`--lon` are omitted, the map automatically zooms to the bounding box of the GeoJSON features (without rendering `P1`/`P2` marker pins). Supported optional feature properties: `name`/`label`, `color` (default `cyan`), `linewidth` (default `1.2`), and `linestyle` (default `--`):
+```bash
+python app/main.py \
+  --mode="manual" \
+  --source="aws" \
+  --date=20261220 \
+  --hours=12,13,14 \
+  --minutes=00,30 \
+  --channels=13 \
+  --geojson="shapes/skr10.geojson" \
+  --label=true
+```
+
 ### 2. Automated Mode (Near Real-Time & Continuous Daemon)
 
 Download and generate products for the most recent observation from the NOAA public S3 bucket:
@@ -390,6 +404,7 @@ If you prefer external scheduling over daemon mode, configure a standard Linux `
 | `--borders` | `--croquis` | `bool` | `True` | Draw administrative vector boundaries (departments and countries / croquis) (`true`/`false`). |
 | `--max-dim` | `--resolution-px` | `int` | `2048` | Maximum output raster dimension in pixels (e.g. `2048`, `4096`, or `0` for uncompressed native resolution). |
 | `--satellite` | `--sat` | `str` | `auto` | Target GOES satellite (`G16`, `G19`, or `auto`). Defaults to `auto`: automatically selects GOES-16 for observations before April 7, 2025 and GOES-19 for subsequent observations. |
+| `--geojson` | | `str` | `None` | Optional path to a GeoJSON file to overlay polygons, lines, or points in manual mode. Auto-zooms to the GeoJSON bounds when `--lat`/`--lon` are omitted. Supports feature properties `name`/`label`, `color`, `linewidth`, and `linestyle`. |
 
 ---
 
