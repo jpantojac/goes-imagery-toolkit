@@ -1,0 +1,26 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "SKR10",
+        "color": "cyan",
+        "linewidth": 1.2
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-73.9333, 6.8939],
+            [-74.1967, 5.4639],
+            [-74.7400, 5.2539],
+            [-74.8750, 5.3906],
+            [-74.5783, 6.4939],
+            [-73.9333, 6.8939]
+          ]
+        ]
+      }
+    }
+  ]
+}

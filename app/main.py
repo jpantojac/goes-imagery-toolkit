@@ -933,7 +933,8 @@ def auto_date(
     borders: bool = True,
     max_dim: Optional[int] = None,
     satellite: Optional[str] = None,
-    target_channels: Optional[List[str]] = None
+    target_channels: Optional[List[str]] = None,
+    geojson_path: Optional[str] = None
 ) -> None:
     """
     Executes near-real-time automated observation retrieval and product generation.
@@ -1095,7 +1096,8 @@ def source_IDEAM(
     overwrite: bool = False,
     family: Optional[str] = None,
     borders: bool = True,
-    max_dim: Optional[int] = None
+    max_dim: Optional[int] = None,
+    geojson_path: Optional[str] = None
 ) -> None:
     """
     Scrapes and retrieves the most recent Level 1b imagery from the IDEAM regional HTTP archive.
@@ -1274,7 +1276,8 @@ def manual_date(
     borders: bool = True,
     max_dim: Optional[int] = None,
     satellite: Optional[str] = None,
-    target_channels: Optional[List[str]] = None
+    target_channels: Optional[List[str]] = None,
+    geojson_path: Optional[str] = None
 ) -> None:
     """
     Orchestrates manual, targeted satellite imagery generation for specific timestamps and coordinates.
@@ -1305,7 +1308,7 @@ def manual_date(
         flist = download_and_pipeline(
             dates, hours, minutes,
             on_file_ready=lambda f: processImage(
-                f, lat=lat, lon=lon, label=label, bullseye=bullseye, watermark=watermark, overwrite=overwrite, family=family, borders=borders, max_dim=max_dim
+                f, lat=lat, lon=lon, label=label, bullseye=bullseye, watermark=watermark, overwrite=overwrite, family=family, borders=borders, max_dim=max_dim, geojson_path=geojson_path
             ),
             satellite=satellite,
             target_channels=target_channels
@@ -1315,7 +1318,7 @@ def manual_date(
         if flist:
             for aFile in flist:
                 processImage(
-                    aFile, lat, lon, label=label, bullseye=bullseye, watermark=watermark, overwrite=overwrite, family=family, borders=borders, max_dim=max_dim
+                    aFile, lat, lon, label=label, bullseye=bullseye, watermark=watermark, overwrite=overwrite, family=family, borders=borders, max_dim=max_dim, geojson_path=geojson_path
                 )
 
     if not flist:
@@ -1477,6 +1480,126 @@ def resolve_colormap_and_limits(
 
     return cmap, clim_min, clim_max
 
+def _plot_geojson_overlay(ax, geojson_path: str, extent: List[float], data_shape: tuple, lonlat_to_norm) -> None:
+    """
+    Overlays vector geometries (Polygon, MultiPolygon, LineString, MultiLineString, Point)
+    from a GeoJSON file onto the normalized matplotlib axes.
+    """
+    import json
+
+    resolved_path = geojson_path if os.path.isabs(geojson_path) else os.path.join(basePath, geojson_path)
+    if not os.path.exists(resolved_path):
+        logging.warning("GeoJSON overlay file not found: %s", resolved_path)
+        return
+
+    try:
+        with open(resolved_path, "r", encoding="utf-8") as f:
+            gj = json.load(f)
+    except Exception as e:
+        logging.warning("Failed to read GeoJSON overlay %s: %s", resolved_path, e)
+        return
+
+    gj_type = gj.get("type")
+    if gj_type == "FeatureCollection":
+        features = gj.get("features", [])
+    elif gj_type == "Feature":
+        features = [gj]
+    else:
+        features = [{"type": "Feature", "properties": {}, "geometry": gj}]
+
+    def _plot_ring(coords, color, lw, ls):
+        if not coords:
+            return None, None
+        xs, ys = zip(*[lonlat_to_norm(pt[0], pt[1], extent, data_shape) for pt in coords])
+        ax.plot(xs, ys, color=color, linewidth=lw, linestyle=ls, zorder=3)
+        return xs, ys
+
+    for feat in features:
+        geom = feat.get("geometry") or {}
+        props = feat.get("properties") or {}
+        gtype = geom.get("type")
+        coords = geom.get("coordinates")
+        if not gtype or coords is None:
+            continue
+
+        color = props.get("color", "cyan")
+        lw = float(props.get("linewidth", 1.2))
+        ls = props.get("linestyle", "--")
+        label_txt = props.get("name") or props.get("label")
+
+        label_xy = None
+        if gtype == "Polygon":
+            for idx_r, ring in enumerate(coords):
+                xs, ys = _plot_ring(ring, color, lw, ls)
+                if idx_r == 0 and xs:
+                    label_xy = (sum(xs) / len(xs), sum(ys) / len(ys))
+        elif gtype == "MultiPolygon":
+            for poly in coords:
+                for idx_r, ring in enumerate(poly):
+                    xs, ys = _plot_ring(ring, color, lw, ls)
+                    if idx_r == 0 and xs and label_xy is None:
+                        label_xy = (sum(xs) / len(xs), sum(ys) / len(ys))
+        elif gtype == "LineString":
+            xs, ys = _plot_ring(coords, color, lw, ls)
+            if xs:
+                label_xy = (xs[len(xs) // 2], ys[len(ys) // 2])
+        elif gtype == "MultiLineString":
+            for line in coords:
+                xs, ys = _plot_ring(line, color, lw, ls)
+                if xs and label_xy is None:
+                    label_xy = (xs[len(xs) // 2], ys[len(ys) // 2])
+        elif gtype == "Point":
+            x, y = lonlat_to_norm(coords[0], coords[1], extent, data_shape)
+            ax.plot(x, y, marker="o", color=color, markersize=4, zorder=3)
+            label_xy = (x, y)
+
+        if label_txt and label_xy is not None:
+            ax.text(
+                label_xy[0], label_xy[1], str(label_txt),
+                color=color, fontsize=8, fontweight="bold", ha="center", va="center",
+                zorder=4, bbox=dict(facecolor="black", alpha=0.55, pad=1.5, edgecolor="none")
+            )
+
+
+def _geojson_bounds(geojson_path: str) -> Optional[tuple]:
+    """Returns (min_lon, min_lat, max_lon, max_lat) for all coordinates in a GeoJSON file."""
+    import json
+
+    resolved_path = geojson_path if os.path.isabs(geojson_path) else os.path.join(basePath, geojson_path)
+    if not os.path.exists(resolved_path):
+        return None
+    try:
+        with open(resolved_path, "r", encoding="utf-8") as f:
+            gj = json.load(f)
+    except Exception:
+        return None
+
+    lons, lats = [], []
+
+    def _collect(coords):
+        if not coords:
+            return
+        if isinstance(coords[0], (int, float)):
+            lons.append(float(coords[0]))
+            lats.append(float(coords[1]))
+        else:
+            for item in coords:
+                _collect(item)
+
+    gj_type = gj.get("type")
+    if gj_type == "FeatureCollection":
+        for feat in gj.get("features", []):
+            _collect((feat.get("geometry") or {}).get("coordinates"))
+    elif gj_type == "Feature":
+        _collect((gj.get("geometry") or {}).get("coordinates"))
+    else:
+        _collect(gj.get("coordinates"))
+
+    if not lons or not lats:
+        return None
+    return min(lons), min(lats), max(lons), max(lats)
+
+
 def processImage(
     aFile: str,
     lat: Optional[Union[float, List[float]]] = None,
@@ -1487,7 +1610,8 @@ def processImage(
     overwrite: bool = False,
     family: Optional[str] = None,
     borders: bool = True,
-    max_dim: Optional[int] = None
+    max_dim: Optional[int] = None,
+    geojson_path: Optional[str] = None
 ) -> None:
     """
     Executes the scientific cartographic and raster processing pipeline for a GOES ABI NetCDF file.
@@ -1630,6 +1754,13 @@ def processImage(
             
         resolution = config['plotting']['resolution_zoomed']
         DPI = 100
+    elif geojson_path and _geojson_bounds(geojson_path) is not None:
+        min_lon_g, min_lat_g, max_lon_g, max_lat_g = _geojson_bounds(geojson_path)
+        miles_to_deg = 1 / 69.0
+        radius_deg = config['plotting']['radius_nautical_miles'] * miles_to_deg
+        extent = [min_lon_g - radius_deg, min_lat_g - radius_deg, max_lon_g + radius_deg, max_lat_g + radius_deg]
+        resolution = config['plotting']['resolution_zoomed']
+        DPI = 100
     else:
         #extent = [-100.0, -14.0, -50.0, 30.0]
         extent = config['plotting']['extent_default']
@@ -1766,6 +1897,9 @@ def processImage(
                 ax.plot(x_norm, y_norm, color='white', linewidth=0.6, zorder=2)
         except Exception as e:
             logging.debug("Could not plot countries shapefile: %s", e)
+
+    if geojson_path:
+        _plot_geojson_overlay(ax, geojson_path, extent, data.shape, lonlat_to_norm)
 
     if lat is not None and lon is not None:
         # Asegurar que sean listas para iterar
@@ -2150,6 +2284,13 @@ def build_parser() -> argparse.ArgumentParser:
         help='Target ABI channel(s) comma-separated (e.g. 02,08,13 or C02,C08,C13). Defaults to configured channels in config.yaml.'
     )
     parser.add_argument(
+        '--geojson',
+        dest='geojson',
+        type=str,
+        default=None,
+        help='Optional path to a GeoJSON file to overlay polygons/lines/points onto generated images.'
+    )
+    parser.add_argument(
         '--daemon',
         dest='daemon',
         action='store_true',
@@ -2348,7 +2489,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                     borders=args.borders,
                     max_dim=args.max_dim,
                     satellite=args.satellite,
-                    target_channels=target_channels
+                    target_channels=target_channels,
+                    geojson_path=args.geojson
                 )
 
         elif args.mode == "auto":
@@ -2377,7 +2519,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                     borders=args.borders,
                     max_dim=args.max_dim,
                     satellite=args.satellite,
-                    target_channels=target_channels
+                    target_channels=target_channels,
+                    geojson_path=args.geojson
                 )
 
         else:
